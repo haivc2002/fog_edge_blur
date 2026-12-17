@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 /// {@template fog_edge_child}
 /// A configuration model that defines the content and visual edge
-/// properties used by [FogEdgeBlur] or similar widgets.
+/// properties of a fog edge overlay.
 ///
 /// `FogEdgeChild` allows you to specify:
 ///
-/// * **[heightEdge]** – The vertical height (in logical pixels) of the fog/blur edge.
+/// * **[heightEdge]** – The extent (in logical pixels) of the fog/blur edge.
 ///   This defines how tall the blurred edge area will appear.
 ///
 /// * **[child]** – The widget content displayed above the fog edge.
@@ -30,11 +30,10 @@ import 'package:flutter/material.dart';
 /// )
 /// ```
 ///
-/// This class is typically used as a parameter inside a parent widget
-/// such as [FogEdgeBlur] or [FogEdgeContainer].
+/// For top/bottom edges this is a height; for left/right edges it is a width.
 /// {@endtemplate}
 class FogEdgeChild {
-  /// The vertical height (in logical pixels) of the fog/blur edge.
+  /// The extent (in logical pixels) of the fog/blur edge.
   final double heightEdge;
 
   /// The widget content displayed above the fog/blur edge.
@@ -52,5 +51,5 @@ class FogEdgeChild {
     required this.heightEdge,
     this.child,
     this.colorEdge = Colors.transparent,
-  });
+  }) : assert(heightEdge >= 0 && heightEdge < double.infinity);
 }

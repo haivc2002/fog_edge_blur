@@ -1,27 +1,23 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:fog_edge_blur/fog_edge_blur.dart';
 import 'package:fog_edge_blur_example/main.dart';
 
 void main() {
-  testWidgets('Verify Platform version', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that platform version is retrieved.
-    expect(
-      find.byWidgetPredicate(
-        (Widget widget) => widget is Text &&
-                           widget.data!.startsWith('Running on:'),
-      ),
-      findsOneWidget,
-    );
+  testWidgets('example exposes live blur controls and scrollable content', (
+    t,
+  ) async {
+    await t.runAsync(FogEdgeBlur.precacheShaders);
+    await t.pumpWidget(const MyApp());
+    await t.pumpAndSettle();
+    expect(find.text('FogEdgeBlur'), findsOneWidget);
+    expect(find.byType(Slider), findsNWidgets(2));
+    await t.tap(find.text('Rotate'));
+    await t.pumpAndSettle();
+    expect(find.text('Reset rotation'), findsOneWidget);
+    await t.drag(find.byType(ListView), const Offset(0, -300));
+    await t.pumpAndSettle();
+    expect(find.text('Card 3'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

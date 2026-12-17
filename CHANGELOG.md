@@ -1,3 +1,55 @@
+## 0.2.0
+
+### Breaking changes
+
+- Replace `BlurVersion.original` and `.advanced` with a single variable-radius
+  Gaussian blur pipeline.
+- Remove `BlurVersion`, `BlurQuality`, `blurVersion`, and `quality`. Sigma now
+  represents the authored radius without scaling by a quality preset.
+- Change the default `sigma` to `6` and `edgeIntensity` to `0.6`.
+- Require Flutter 3.47.1+ / Dart 3.10+ and an Impeller renderer for nonzero blur.
+  Remove any `EnableImpeller=false` override.
+- Convert the plugin to a pure Flutter shader package, removing the native
+  Impeller check, platform-channel templates and unused blur-side helper types.
+
+### Rendering and performance
+
+- Compose two variable-radius Gaussian passes on the GPU, without scene
+  captures, image readbacks or a continuously running repaint ticker.
+- Use hardware-linear texture sampling and paired Gaussian taps to reduce
+  texture reads without reducing the authored sigma.
+- Preserve native-resolution clear content, premultiplied color and authored
+  alpha; exclude transparent snapshot gutters from edge sampling.
+- Keep filter coordinates local to the child through translation, rotation,
+  scale and perspective tilt.
+- Reuse a shared sampler configuration image, shader program and cached filters.
+- Apply tint independently of blur and keep foreground overlays interactive.
+- Hardware interpolation may differ from manual interpolation by one 8-bit
+  level. Recheck input sampler behavior when upgrading the Flutter engine.
+
+### API, examples and validation
+
+- Retain `precacheShaders()` and add `FogEdgeBlur.isSupported` for renderer
+  capability checks.
+- Validate parameter ranges and support zero sigma and zero extent.
+- Add rendered-pixel tests for all four edges, sigma 20 at 3x density, alpha,
+  image boundaries, transforms, live scrolling and overlay interaction.
+- Replace placeholder tests and the network-dependent example; document setup,
+  API usage, migration and performance considerations.
+
+### Migration from 0.0.x
+
+1. Remove `blurVersion: BlurVersion.original` / `.advanced`.
+2. Remove `quality: BlurQuality.*`. Sigma is no longer secretly reduced by a
+   quality preset. There is one rendering algorithm.
+3. Keep `edgeAlign`, `fogEdgeChild`, `sigma`, and `edgeIntensity`.
+4. Defaults changed from sigma `10` / transition `0.2` to `6` / `0.6`.
+   Pass explicit values to retain your chosen blur radius and transition footprint.
+5. Remove imports of `fog_edge_blur_meta_check.dart`, `blur_side.dart` and
+   `blur_side_base.dart`. The obsolete platform check and unused side helper
+   types have been removed.
+6. Keep Impeller enabled and meet the minimum Flutter/Dart versions above.
+
 ## 0.0.2
 - Initial release of the FogEdgeBlur plugin.
 - Added fog edge blur for customizable top - bottom - right - left overlays.

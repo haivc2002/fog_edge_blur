@@ -7,7 +7,7 @@ version:
   revision: "cc0734ac716fbb8b90f3f9db8020958b1553afa7"
   channel: "stable"
 
-project_type: plugin
+project_type: package
 
 # Tracks metadata for the flutter migrate command
 migration:

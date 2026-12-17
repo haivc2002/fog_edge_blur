@@ -1,16 +1,17 @@
-# fog_edge_blur_example
+# FogEdgeBlur example
 
-Demonstrates how to use the fog_edge_blur plugin.
+Run with Flutter 3.47.1+ on an Impeller device:
 
-## Getting Started
+```sh
+flutter pub get
+flutter run
+```
 
-This project is a starting point for a Flutter application.
+The example runs without network images. Change the edge, sigma and transition
+fraction, scroll the striped cards, and rotate the widget to inspect alignment.
+The foreground overlay should remain sharp and scrolling should work through it.
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter test --enable-impeller
+flutter test integration_test -d <device-id>
+```

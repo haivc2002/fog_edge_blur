@@ -1,103 +1,167 @@
 # FogEdgeBlur
 
-FogEdgeBlur is a Flutter plugin that adds a customizable fog edge blur effect on top of your widgets, perfect for creating immersive UI headers, overlays, or artistic effects.
+A live, variable-radius Gaussian blur along the **top, bottom, left or right**
+edge of a Flutter widget. The radius increases smoothly toward the outer edge;
+foreground controls stay sharp and interactive.
 
----
+## Preview
 
-## Features
+![Live scrolling with a sharp overlay](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_animation.webp)
 
-- Apply fog edge blur to the top, bottom, or custom edges of your widget.
-- Customize the height, color, and opacity of the fog edge.
-- Works seamlessly with `ListView`, `ScrollView`, or any child widget.
-- Easy to integrate into your Flutter project.
+[GIF preview](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_animation.gif)
+· [Static preview](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/static_demo.png)
+· [All four edges, transition 20%](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_with_edgeIntensity_0.2.png)
+· [All four edges, transition 100%](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_with_edgeIntensity_1.0.png)
 
----
+## Requirements
 
-## Installation
+- Flutter **3.47.1+**, Dart **3.10.0+**.
+- An **Impeller renderer** with `ImageFilter.shader` support for nonzero blur.
+  Check `FogEdgeBlur.isSupported` when targeting other renderers.
+- No platform plugin, method channel, CocoaPods or Swift package configuration.
+  The package contains Flutter code and one shader asset.
 
-Add the plugin to your `pubspec.yaml`:
+Keep Impeller enabled. Variable blur requires a renderer with shader image-filter
+support. Use `FogEdgeBlur.isSupported` to check availability. Setting `sigma: 0`
+works without shader image-filter support and retains the tint and foreground.
+
+## Install
 
 ```yaml
 dependencies:
-  fog_edge_blur: ^x.x.x
+  fog_edge_blur: ^0.2.0
 ```
 
-```bash
+```sh
 flutter pub get
 ```
 
-# FogEdgeBlur Demo
+## Usage
 
-<p align="center"> <img src="https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/static_demo.png" width="300" /> <br><b>Static Image</b> </p>
+Only one import is needed:
 
-## 🚀 Rendering Algorithms: `original` vs `advanced`
-
-FogEdgeBlur is powered by custom fragment shaders that run directly on the GPU. We provide two distinct rendering pipelines to suit your specific architectural needs.
-
-### `BlurVersion.original` (Default & Recommended)
-A highly optimized 2-pass separable Gaussian blur. Instead of calculating complex variable sigmas per fragment, it utilizes a hardware-accelerated gradient mix approach (`smoothstep`). This guarantees mathematically perfect isotropic blurring, completely eliminating banding or box-blur artifacts. It runs effortlessly at 120fps even on mid-range devices.
-
-### `BlurVersion.advanced` (True Variable-Sigma Blur)
-A mathematically accurate dynamic-radius blur. Rather than blending opacities, this pipeline dynamically scales the Gaussian `sigma` value per-pixel based on its spatial distance from the origin edge. 
-
-To mitigate the inherent non-separable artifacts of a 2-pass variable blur, the `advanced` mode implements:
-1. **Minimum Sigma Clamping**: Prevents Gaussian kernel spikes at near-zero values.
-2. **Sub-threshold Soft Blending**: Ensures a buttery-smooth fade at the extreme outer edges of the transition zone.
-3. **Interleaved Gradient Noise (IGN)**: Injects AAA-game-grade microscopic dithering to break up banding and pixelation, resulting in a natural, film-like grain.
-
----
-
-## 🎛️ Understanding `edgeIntensity`
-
-The `edgeIntensity` parameter dictates the spatial footprint of the blur transition. It acts as a normalized multiplier (from `0.0` to `1.0`) relative to the total bounding box of the fog edge.
-
-For instance, if your `heightEdge` is `100px`:
-- `edgeIntensity: 0.2` means the blur mathematically scales from 0 to its maximum over the first `20px`. The remaining `80px` will be fully blurred.
-- `edgeIntensity: 1.0` stretches the gradient transition across the entire `100px` area.
-
-**Visualizing the difference:**
-
-![edgeIntensity 0.2](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_with_edgeIntensity_0.2.png)
-<p align="center">
-  <br><b>edgeIntensity: 0.2</b>
-</p>
-
-To fully appreciate the architectural difference between the `original` and `advanced` pipelines, we can set `edgeIntensity: 1.0`, forcing the variable sigma calculation to stretch across the entire item height:
-
-![edgeIntensity 1.0](https://raw.githubusercontent.com/haivc2002/fog_edge_blur/main/demo/demo_with_edgeIntensity_1.0.png)
-<p align="center">
-  <br><b>edgeIntensity: 1.0</b>
-</p>
-
-## Android Setup
-Important: To ensure the plugin works correctly, you must disable Impeller in your Android project.
-Add the following <meta-data> inside the <application> tag of your AndroidManifest.xml
-
-```xml
-<meta-data
-    android:name="io.flutter.embedding.android.EnableImpeller"
-    android:value="false" />
-```
-
-# Usage Example
 ```dart
-FogEdgeBlur(
-  edgeAlign: EdgeAlign.top,
-  fogEdgeChild: FogEdgeChild(
-    heightEdge: 160,
-  ),
-  child: ListView.builder(
-    itemCount: 20,
-    itemBuilder: (context, index) {
-      return Center(
-        child: Container(
-          color: Colors.red,
-          height: 100,
-          width: 100,
-          margin: EdgeInsets.only(bottom: 20),
+import 'package:flutter/material.dart';
+import 'package:fog_edge_blur/fog_edge_blur.dart';
+
+class Journal extends StatelessWidget {
+  const Journal({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: FogEdgeBlur(
+          edgeAlign: EdgeAlign.top,
+          sigma: 6,
+          edgeIntensity: 0.6,
+          fogEdgeChild: FogEdgeChild(
+            heightEdge: 120,
+            colorEdge: Theme.of(context)
+                .colorScheme.surface.withValues(alpha: 0.4),
+            child: const Center(
+              child: Text('Journal', style: TextStyle(fontSize: 24)),
+            ),
+          ),
+          child: ListView.builder(
+            padding: const EdgeInsets.only(top: 120),
+            itemCount: 50,
+            itemBuilder: (context, index) => ListTile(
+              title: Text('Entry $index'),
+            ),
+          ),
         ),
-      );
-    },
-  ),
-)
+      ),
+    );
+  }
+}
 ```
+
+`FogEdgeBlur` filters its **child**, not unrelated widgets behind it. Give the
+child finite painted bounds; it may be a list, grid, scroll view, image, or any
+other Flutter widget. Foreground content belongs in `FogEdgeChild.child` so it
+is not blurred. Empty parts of the overlay pass pointer events to the content.
+
+Wrap the widget with `ClipRRect` if you want rounded outer corners. The blur is
+computed in child-local coordinates, so it follows ancestor translation,
+rotation and scale instead of treating the widget as a screen-aligned rectangle.
+
+## Parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `child` | required | Live content to filter. |
+| `edgeAlign` | required | `EdgeAlign.top`, `.bottom`, `.left`, or `.right`. |
+| `fogEdgeChild` | required | Edge extent, optional tint and sharp foreground. |
+| `sigma` | `6` | Maximum Gaussian sigma in logical pixels, from `0` to `64`. |
+| `edgeIntensity` | `0.6` | Fraction of the edge band used for the clear-to-blur transition, from `0` to `1`. |
+| `FogEdgeChild.heightEdge` | required | Band extent in logical pixels: height for top/bottom, width for left/right. Nonnegative; the blur band is limited to the available size. |
+| `FogEdgeChild.colorEdge` | transparent | Tint fading from this color at the outer edge to transparent at the inner boundary. Independent of sigma. |
+| `FogEdgeChild.child` | none | Sharp foreground content, including interactive controls. |
+
+### Transition versus blur strength
+
+For a top edge with `heightEdge: 100` and `edgeIntensity: 0.6`:
+
+- The outer **40 pixels** stay at maximum sigma.
+- Across the inner **60 pixels**, sigma decreases smoothly to zero.
+- Below the band, the original content remains unchanged.
+
+With `edgeIntensity: 1`, the transition uses the entire band. With
+`edgeIntensity: 0`, the band uses maximum sigma up to an abrupt inner boundary.
+The same rule applies symmetrically to all four edges.
+
+Changing `sigma` changes the radius; changing `edgeIntensity` changes the
+transition's footprint. Neither parameter fades a blurred copy over a sharp one.
+
+### First-frame shader loading
+
+Programs are cached, and each widget owns its two mutable shader instances.
+For blur on the first displayed frame, preload before `runApp`:
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (FogEdgeBlur.isSupported) {
+    await FogEdgeBlur.precacheShaders();
+  }
+  runApp(const MyApp());
+}
+```
+
+Without preloading, content and the tint/foreground render while the program
+loads asynchronously. Loading failures are reported through Flutter's error
+handler; they are not silently replaced with a different blur algorithm.
+
+## Rendering and performance
+
+Two composed GPU shader passes apply a variable-radius Gaussian blur. The first
+filters along the gradient axis; the second filters across it. Hardware bilinear
+sampling and paired Gaussian taps reduce texture reads.
+
+- Content updates live without scene captures, image readbacks or a repaint ticker.
+- Filters and shader programs are reused while content changes.
+- Premultiplied color and authored transparency are preserved.
+- Clear content stays at native resolution.
+
+Cost depends on sigma, device-pixel density, painted area and content complexity.
+Measure scrolling in Profile/Release on your target devices.
+
+## Example and validation
+
+The [`example`](example) app includes scrollable striped cards, all four edges,
+sigma/transition controls and a rotation toggle, with no network-image dependency.
+
+```sh
+flutter test --enable-impeller
+flutter analyze
+cd example
+flutter run
+```
+
+Package tests exercise rendered pixels (blur versus unchanged clear content,
+all four edges, alpha and image boundaries) as well as parameters and interaction.
+
+## License
+
+[MIT](LICENSE).

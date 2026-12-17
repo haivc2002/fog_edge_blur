@@ -1,21 +1,23 @@
-// This is a basic Flutter integration test.
-//
-// Since integration tests run in a full Flutter application, they can interact
-// with the host side of a plugin implementation, unlike Dart unit tests.
-//
-// For more information about Flutter integration tests, please see
-// https://flutter.dev/to/integration-testing
-
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
 import 'package:fog_edge_blur/fog_edge_blur.dart';
+import 'package:fog_edge_blur_example/main.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets('getPlatformVersion test', (WidgetTester tester) async {
-
+  testWidgets('Impeller renders scrolling content under the fog overlay', (
+    t,
+  ) async {
+    expect(FogEdgeBlur.isSupported, isTrue);
+    await FogEdgeBlur.precacheShaders();
+    await t.pumpWidget(const MyApp());
+    await t.pumpAndSettle();
+    await t.drag(find.byType(ListView), const Offset(0, -400));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Rotate'));
+    await t.pumpAndSettle();
+    expect(find.text('Sharp overlay'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }
