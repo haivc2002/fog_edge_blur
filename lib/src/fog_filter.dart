@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -93,6 +94,7 @@ class _RenderFogFilter extends RenderProxyBox {
   ui.ImageFilter? _filter;
   Size? _filterSize;
   List<double>? _transformValues;
+  final _clipLayer = LayerHandle<ClipRectLayer>();
 
   void update(FogFilter settings) {
     if (_settings.first == settings.first &&
@@ -137,11 +139,61 @@ class _RenderFogFilter extends RenderProxyBox {
         ..blendMode = BlendMode.src
         ..color = const Color(0x00000000),
     );
-    super.paint(context, offset);
+    // The shader locates the child by the layer's bounds, so content painted
+    // outside them (such as a shadow) must not enlarge the filtered texture.
+    _clipLayer.layer = context.pushClipRect(
+      true,
+      offset,
+      Offset.zero & size,
+      super.paint,
+      oldLayer: _clipLayer.layer,
+    );
   }
 
-  ui.ImageFilter _buildFilter() {
-    final transform = getTransformTo(null);
+  @override
+  void dispose() {
+    _clipLayer.layer = null;
+    super.dispose();
+  }
+
+  /// The part of the scene the engine may draw [layer] into: the view, cut by
+  /// every ancestor clip, in device pixels.
+  Rect _visibleLimit(Layer layer, RenderObject root) {
+    var limit = root is RenderView
+        ? Offset.zero & root.flutterView.physicalSize
+        : Rect.largest;
+    final ancestors = <ContainerLayer>[];
+    for (var l = layer.parent; l != null; l = l.parent) {
+      ancestors.add(l);
+    }
+    final toScene = Matrix4.identity();
+    for (var i = ancestors.length - 1; i >= 0; i--) {
+      final ancestor = ancestors[i];
+      final clip = switch (ancestor) {
+        ClipRectLayer() => ancestor.clipRect,
+        ClipRRectLayer() => ancestor.clipRRect?.outerRect,
+        ClipRSuperellipseLayer() => ancestor.clipRSuperellipse?.outerRect,
+        ClipPathLayer() => ancestor.clipPath?.getBounds(),
+        _ => null,
+      };
+      if (clip != null) {
+        limit = limit.intersect(MatrixUtils.transformRect(toScene, clip));
+      }
+      ancestor.applyTransform(i == 0 ? layer : ancestors[i - 1], toScene);
+    }
+    return limit;
+  }
+
+  ui.ImageFilter _buildFilter(Layer layer) {
+    RenderObject root = this;
+    while (root.parent != null) {
+      root = root.parent!;
+    }
+    // getTransformTo(null) stops at logical pixels; the engine's texture and
+    // the clips are in device pixels.
+    final transform = root is RenderView
+        ? root.configuration.toMatrix() * getTransformTo(null) as Matrix4
+        : getTransformTo(null);
     final bounds = MatrixUtils.transformRect(transform, Offset.zero & size);
     if (size.isEmpty || bounds.isEmpty || !bounds.isFinite) {
       return ui.ImageFilter.blur(sigmaX: 0, sigmaY: 0);
@@ -163,10 +215,17 @@ class _RenderFogFilter extends RenderProxyBox {
     if (inverse.invert() == 0) {
       return ui.ImageFilter.blur(sigmaX: 0, sigmaY: 0);
     }
+    final limit = _visibleLimit(layer, root);
     final values = <double>[
       for (final matrix in [inverse, plane])
         for (final col in [0, 1, 3])
           for (final row in [0, 1, 3]) matrix.entry(row, col),
+      bounds.width,
+      bounds.height,
+      math.max(0, limit.left - bounds.left),
+      math.max(0, limit.top - bounds.top),
+      math.max(0, bounds.right - limit.right),
+      math.max(0, bounds.bottom - limit.bottom),
     ];
     if (_filter == null ||
         _filterSize != size ||
@@ -204,7 +263,7 @@ class _RenderFogFilter extends RenderProxyBox {
 
 class _FogImageFilterLayer extends ImageFilterLayer {
   _FogImageFilterLayer(this.buildFilter);
-  final ui.ImageFilter Function() buildFilter;
+  final ui.ImageFilter Function(Layer layer) buildFilter;
 
   // Ancestor transforms can animate without repainting the child. Refresh the
   // mapping when a scene is submitted, without scheduling frames or a ticker.
@@ -217,5 +276,5 @@ class _FogImageFilterLayer extends ImageFilterLayer {
   void markNeedsAddToScene() {}
 
   @override
-  ui.ImageFilter get imageFilter => buildFilter();
+  ui.ImageFilter get imageFilter => buildFilter(this);
 }

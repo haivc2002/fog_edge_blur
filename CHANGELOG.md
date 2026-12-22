@@ -1,3 +1,11 @@
+## 0.2.1
+
+- Fix the blur band jumping, stretching or turning away from the child while it
+  is dragged, rotated, tilted or zoomed partly outside the view or an ancestor
+  clip. The shader now accounts for the engine trimming its input texture.
+- Fix the band shifting when the child paints outside its bounds. Such overflow
+  (for example a shadow) is now clipped; draw it around `FogEdgeBlur` instead.
+
 ## 0.2.0
 
 ### Breaking changes

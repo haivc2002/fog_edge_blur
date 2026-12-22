@@ -29,7 +29,7 @@ works without shader image-filter support and retains the tint and foreground.
 
 ```yaml
 dependencies:
-  fog_edge_blur: ^0.2.0
+  fog_edge_blur: ^0.2.1
 ```
 
 ```sh
@@ -84,7 +84,9 @@ is not blurred. Empty parts of the overlay pass pointer events to the content.
 
 Wrap the widget with `ClipRRect` if you want rounded outer corners. The blur is
 computed in child-local coordinates, so it follows ancestor translation,
-rotation and scale instead of treating the widget as a screen-aligned rectangle.
+rotation and scale instead of treating the widget as a screen-aligned rectangle,
+including while it is partly off screen or clipped. Anything the child paints
+outside its own bounds is clipped; put outer shadows around `FogEdgeBlur`.
 
 ## Parameters
 
