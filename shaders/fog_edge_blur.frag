@@ -16,6 +16,11 @@ uniform mat3 uToTexture;
 uniform vec2 uFullSize;
 uniform vec2 uHiddenBefore;
 uniform vec2 uHiddenAfter;
+// 0: the whole Gaussian. A large one is split in two passes per axis, whose
+// variances add up to it: 1, a small dense blur; 2, the rest, with taps spaced
+// as far apart as the detail left by pass 1 allows. The number of taps then
+// grows with the square root of sigma instead of sigma itself.
+uniform float uStage;
 uniform sampler2D uInput;
 out vec4 fragColor;
 
@@ -55,9 +60,28 @@ vec4 textureWindow(vec2 contentSize) {
   return vec4(start, 1.0, 1.0);
 }
 
-vec2 texturePosition(vec2 local, vec4 window) {
-  vec3 projected = uToTexture * vec3(local / uBounds, 1.0);
+vec2 onLine(vec3 projected, vec4 window) {
   return (projected.xy / projected.z * uFullSize - window.xy) / window.zw + 1.0;
+}
+
+vec2 texturePosition(vec2 local, vec4 window) {
+  return onLine(uToTexture * vec3(local / uBounds, 1.0), window);
+}
+
+float rampAt(float depth, float extent) {
+  if (depth >= extent) return 0.0;
+  return uTransition <= 0.0 ? 1.0 :
+      smoothstep(0.0, extent * uTransition, extent - depth);
+}
+
+// Sigma of the dense pass, in texels, for a total of `sigma`.
+float denseSigma(float sigma) {
+  return min(0.5 * sigma, 1.15 * sqrt(sigma));
+}
+
+// Tap spacing that keeps aliasing below one 8-bit level after that pass.
+float spacing(float sigma) {
+  return max(2.0, 1.6 * denseSigma(sigma));
 }
 
 void main() {
@@ -83,26 +107,97 @@ void main() {
     fragColor = center;
     return;
   }
-  float ramp = uTransition <= 0.0 ? 1.0 :
-      smoothstep(0.0, extent * uTransition, extent - depth);
   // Sigma stays in logical pixels even on high-density or scaled surfaces.
   float density = max(length(texturePosition(local + uAxis, window) - position), 0.0001);
   vec2 pixelMargin = vec2(1.5) / max(vec2(
       length(texturePosition(local + vec2(1, 0), window) - position),
       length(texturePosition(local + vec2(0, 1), window) - position)), vec2(0.0001));
   pixelMargin = min(pixelMargin, bounds * 0.5);
-  float sigma = uSigma * ramp * density;
+  float fullSigma = uSigma * density;
+  float total = fullSigma * rampAt(depth, extent);
+  float dense = denseSigma(total);
+  float sigma = uStage < 0.5 ? total :
+                uStage < 1.5 ? dense : sqrt(total * total - dense * dense);
   if (sigma <= 0.15) {
     fragColor = center;
     return;
   }
+  // A straight line stays one under a homography: project it once, then step.
+  vec2 base = clamp(local, pixelMargin, bounds - pixelMargin);
+  float along = dot(base, uAxis);
+  float reachLow = along - dot(pixelMargin, uAxis);
+  float reachHigh = dot(bounds - pixelMargin, uAxis) - along;
+  vec3 lineStart = uToTexture * vec3(base / uBounds, 1.0);
+  vec3 lineStep = uToTexture * vec3(uAxis / uBounds, 0.0);
+  // The unclamped position along the axis, so taps stay on the texel grid.
+  float shift = dot(local, uAxis) - along;
+  float support = 3.0 * sigma;
+  vec4 sum = center;
+  float weights = 1.0;
+
+  if (uStage > 1.5 && spacing(total) > 2.0) {
+    float across = vertical ? uAxis.y : uAxis.x;
+    if (across < 0.5) {
+      // Along the band sigma is constant: even steps, both sides at once.
+      float width = spacing(total);
+      float x = width / sigma;
+      float ratioStep = exp(-x * x);
+      // Midpoints of the steps that follow the centre texel.
+      float middle = 0.5 + 0.5 * width;
+      float m = middle / sigma;
+      float weight = width * exp(-0.5 * m * m);
+      float ratio = exp(-x * m - 0.5 * x * x);
+      for (int i = 0; i < 200; i++) {
+        if (middle > support) break;
+        float w = weight * (1.0 - smoothstep(2.5, 3.0, middle / sigma));
+        float offset = middle / density;
+        float low = clamp(shift - offset, -reachLow, reachHigh);
+        float high = clamp(shift + offset, -reachLow, reachHigh);
+        sum += (samplePixel(onLine(lineStart + lineStep * low, window)) +
+                samplePixel(onLine(lineStart + lineStep * high, window))) * w;
+        weights += 2.0 * w;
+        weight *= ratio;
+        ratio *= ratioStep;
+        middle += width;
+      }
+      fragColor = sum / weights;
+      return;
+    }
+    // Across the band sigma changes from tap to tap.
+    float inward = (uEdge < 0.5 || uEdge > 2.5) ? 1.0 : -1.0;
+    for (int side = 0; side < 2; side++) {
+      float direction = side == 0 ? -1.0 : 1.0;
+      float slope = direction * inward / density;
+      float start = 0.5;
+      for (int i = 0; i < 400; i++) {
+        if (start > support) break;
+        float width = spacing(fullSigma * rampAt(max(depth + slope * start, 0.0), extent));
+        if (slope > 0.0) {
+          // Towards the clear content the dense pass fades: tighten in time.
+          width = min(width, spacing(fullSigma * rampAt(depth + slope * (start + width), extent)));
+        }
+        float middle = start + width * 0.5;
+        if (width <= 2.0) {
+          // Unfiltered texels: average whole pairs, at their shared corner.
+          middle = ceil(start - 0.5) + 1.5;
+          width = middle + 1.0 - start;
+        }
+        float x = middle / sigma;
+        float weight = width * exp(-0.5 * x * x) * (1.0 - smoothstep(2.5, 3.0, x));
+        float t = clamp(shift + direction * middle / density, -reachLow, reachHigh);
+        sum += samplePixel(onLine(lineStart + lineStep * t, window)) * weight;
+        weights += weight;
+        start += width;
+      }
+    }
+    fragColor = sum / weights;
+    return;
+  }
+
   float gaussian = exp(-0.5 / (sigma * sigma));
   float ratioStep = gaussian * gaussian;
   float ratio = gaussian * ratioStep;
   float weight = gaussian;
-  float support = 3.0 * sigma;
-  vec4 sum = center;
-  float total = 1.0;
   // Adjacent Gaussian taps are combined using bilinear interpolation. The
   // tapered three-sigma tail avoids jumps when another tap enters the kernel.
   // 768 pixels covers sigma 64 at up to 4x density without changing its value.
@@ -113,16 +208,17 @@ void main() {
     float a = weight * (1.0 - smoothstep(2.5, 3.0, distance / sigma));
     float b = next * (1.0 - smoothstep(2.5, 3.0, (distance + 1.0) / sigma));
     float pair = a + b;
-    vec2 offset = uAxis * (distance + b / max(pair, 0.000001)) / density;
-    vec2 low = texturePosition(clamp(local - offset, pixelMargin, bounds - pixelMargin), window);
-    vec2 high = texturePosition(clamp(local + offset, pixelMargin, bounds - pixelMargin), window);
-    sum += (samplePixel(low) + samplePixel(high)) * pair;
-    total += 2.0 * pair;
+    float offset = (distance + b / max(pair, 0.000001)) / density;
+    float low = clamp(shift - offset, -reachLow, reachHigh);
+    float high = clamp(shift + offset, -reachLow, reachHigh);
+    sum += (samplePixel(onLine(lineStart + lineStep * low, window)) +
+            samplePixel(onLine(lineStart + lineStep * high, window))) * pair;
+    weights += 2.0 * pair;
     ratio *= ratioStep;
     weight = next * ratio;
     ratio *= ratioStep;
   }
   // Premultiplied RGBA is filtered once. Do not fade a blurred image over a
   // sharp copy, force opaque alpha, or add noise to conceal kernel artifacts.
-  fragColor = sum / total;
+  fragColor = sum / weights;
 }

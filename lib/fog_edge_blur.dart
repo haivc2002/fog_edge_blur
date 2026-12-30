@@ -14,7 +14,7 @@ enum EdgeAlign { top, bottom, right, left }
 ///
 /// The blur radius, rather than the opacity of a blurred copy, varies across
 /// the edge. Foreground content in [fogEdgeChild] stays sharp and interactive.
-/// Requires Flutter 3.47.1 or newer and an Impeller renderer for nonzero blur.
+/// Requires Flutter 3.47.1 or newer. Runs with Impeller enabled or disabled.
 class FogEdgeBlur extends StatefulWidget {
   const FogEdgeBlur({
     super.key,
@@ -40,8 +40,9 @@ class FogEdgeBlur extends StatefulWidget {
   /// entirely for the transition. This does not alter the tint gradient.
   final double edgeIntensity;
 
-  /// Whether the current renderer supports the GPU image-filter pipeline.
-  static bool get isSupported => ui.ImageFilter.isShaderFilterSupported;
+  /// Always true: the blur runs on both Impeller and Skia. Kept for existing
+  /// callers that check it before use.
+  static bool get isSupported => true;
 
   /// Loads the shared shader program. Individual widgets own their shader
   /// instances; this does not create a ticker or capture any widget images.
@@ -54,8 +55,7 @@ class FogEdgeBlur extends StatefulWidget {
 }
 
 class _FogEdgeBlurState extends State<FogEdgeBlur> {
-  ui.FragmentShader? _first;
-  ui.FragmentShader? _second;
+  List<ui.FragmentShader>? _shaders;
 
   @override
   void initState() {
@@ -70,21 +70,14 @@ class _FogEdgeBlurState extends State<FogEdgeBlur> {
   }
 
   void _ensureShaders() {
-    if (widget.sigma == 0 || _first != null) return;
-    if (!FogEdgeBlur.isSupported) {
-      throw UnsupportedError(
-        'FogEdgeBlur requires an Impeller renderer for nonzero sigma. '
-        'Remove any EnableImpeller=false override. '
-        'Check FogEdgeBlur.isSupported before using it on other renderers.',
-      );
-    }
+    if (widget.sigma == 0 || _shaders != null) return;
     final cached = FogShaderProgram.cached;
     if (cached != null) {
       _createShaders(cached);
     } else {
       FogShaderProgram.load().then(
         (program) {
-          if (mounted && _first == null) {
+          if (mounted && _shaders == null) {
             setState(() => _createShaders(program));
           }
         },
@@ -102,14 +95,17 @@ class _FogEdgeBlurState extends State<FogEdgeBlur> {
   }
 
   void _createShaders(ui.FragmentProgram program) {
-    _first = FogShaderProgram.createShader(program);
-    _second = FogShaderProgram.createShader(program);
+    _shaders = [
+      for (var i = 0; i < FogShaderProgram.maxPasses; i++)
+        FogShaderProgram.createShader(program),
+    ];
   }
 
   @override
   void dispose() {
-    _first?.dispose();
-    _second?.dispose();
+    for (final shader in _shaders ?? const <ui.FragmentShader>[]) {
+      shader.dispose();
+    }
     super.dispose();
   }
 
@@ -127,10 +123,9 @@ class _FogEdgeBlurState extends State<FogEdgeBlur> {
     return Stack(
       clipBehavior: Clip.hardEdge,
       children: [
-        if (widget.sigma > 0 && _first != null)
+        if (widget.sigma > 0 && _shaders != null)
           FogFilter(
-            first: _first!,
-            second: _second!,
+            shaders: _shaders!,
             sigma: widget.sigma,
             edge: widget.edgeAlign,
             extent: widget.fogEdgeChild.heightEdge,

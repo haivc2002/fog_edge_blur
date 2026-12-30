@@ -32,6 +32,33 @@ class _Pattern extends CustomPainter {
       horizontal != oldDelegate.horizontal || color != oldDelegate.color;
 }
 
+class _Step extends CustomPainter {
+  const _Step(this.at, {required this.horizontal});
+  final double at;
+  final bool horizontal;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.drawRect(
+      Offset.zero & (horizontal ? Size(at, 200) : Size(200, at)),
+      Paint()..color = Colors.black,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Step oldDelegate) => false;
+}
+
+/// Normal cumulative distribution, integrated numerically.
+double _normal(double x) {
+  var sum = 0.0;
+  for (var i = 0; i < 2000; i++) {
+    final z = (i + .5) * x / 2000;
+    sum += math.exp(-z * z / 2);
+  }
+  return .5 + sum * x / 2000 / math.sqrt(2 * math.pi);
+}
+
 class _Pixels {
   _Pixels(this.width, this.bytes);
   final int width;
@@ -122,7 +149,7 @@ Widget _fog({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('uses native shader image filters with Impeller', (t) async {
+  testWidgets('filters on the current renderer without a ticker', (t) async {
     expect(FogEdgeBlur.isSupported, isTrue);
     await _capture(t, _fog());
     expect(
@@ -185,7 +212,8 @@ void main() {
       for (var i = 30; i < 170; i++) {
         final pixel = vertical ? p.at(i * 3, clear) : p.at(clear, i * 3);
         final expected = i % 4 < 2 ? 0 : 255;
-        expect(pixel[0], closeTo(expected, 1));
+        // One 8-bit level per pass, as above; a sigma this large takes four.
+        expect(pixel[0], closeTo(expected, 4));
         expect(pixel[3], 255);
       }
       final white = await _capture(
@@ -256,6 +284,39 @@ void main() {
       }
     },
   );
+  for (final edge in [EdgeAlign.top, EdgeAlign.left]) {
+    for (final along in [true, false]) {
+      testWidgets('a large sigma is still a true Gaussian at transition zero, '
+          '$edge ${along ? 'along' : 'across'} the band', (t) async {
+        const sigma = 24.0;
+        final vertical = edge == EdgeAlign.top;
+        // A black-to-white step at 40 (across, inside the band) or 100.
+        final at = along ? 100.0 : 40.0;
+        final p = await _capture(
+          t,
+          FogEdgeBlur(
+            sigma: sigma,
+            edgeIntensity: 0,
+            edgeAlign: edge,
+            fogEdgeChild: const FogEdgeChild(heightEdge: 120),
+            child: CustomPaint(
+              painter: _Step(at, horizontal: vertical == along),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        var previous = -1;
+        for (var i = 1; i < (along ? 199 : 119); i++) {
+          final value = (vertical == along ? p.at(i, 60) : p.at(60, i))[0];
+          final expected = 255 * _normal((i + .5 - at) / sigma);
+          expect(value, closeTo(expected, 4), reason: 'At $i');
+          // Allow for 8-bit rounding between passes.
+          expect(value, greaterThanOrEqualTo(previous - 2));
+          previous = value;
+        }
+      });
+    }
+  }
   testWidgets('rotation moves the blur with the child', (t) async {
     final p = await _capture(
       t,

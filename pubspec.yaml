@@ -1,6 +1,6 @@
 name: fog_edge_blur
-description: A live variable-radius Gaussian edge blur for Flutter, with GPU image filters, sharp overlays, and Impeller support.
-version: 0.2.1
+description: A live variable-radius Gaussian edge blur for Flutter, with GPU shaders and sharp overlays, on both Impeller and Skia.
+version: 0.3.0
 homepage: https://github.com/haivc2002/fog_edge_blur
 repository: https://github.com/haivc2002/fog_edge_blur
 issue_tracker: https://github.com/haivc2002/fog_edge_blur/issues

@@ -1,3 +1,16 @@
+## 0.3.0
+
+- Blur with Impeller disabled too. On Skia the same shader runs on a cropped GPU
+  image of the edge band; clear content is still drawn directly. Nonzero sigma
+  no longer throws `UnsupportedError` there, and `FogEdgeBlur.isSupported` is
+  now always `true`.
+- Make large sigmas much cheaper, most of all near `edgeIntensity: 0`, where the
+  whole band uses the maximum radius. A large Gaussian is now split into a dense
+  and a sparse pass per axis, so its cost no longer grows in step with sigma.
+  The authored sigma and the variable radius are unchanged.
+- Fix unblurred pixels along the outer edges of the band when the widget sits at
+  a fractional pixel position, and faint ripples when it is rotated.
+
 ## 0.2.1
 
 - Fix the blur band jumping, stretching or turning away from the child while it

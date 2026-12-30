@@ -16,20 +16,19 @@ foreground controls stay sharp and interactive.
 ## Requirements
 
 - Flutter **3.47.1+**, Dart **3.10.0+**.
-- An **Impeller renderer** with `ImageFilter.shader` support for nonzero blur.
-  Check `FogEdgeBlur.isSupported` when targeting other renderers.
+- Works with **Impeller enabled or disabled**. The rendering path is selected
+  automatically; there is nothing to configure.
 - No platform plugin, method channel, CocoaPods or Swift package configuration.
   The package contains Flutter code and one shader asset.
 
-Keep Impeller enabled. Variable blur requires a renderer with shader image-filter
-support. Use `FogEdgeBlur.isSupported` to check availability. Setting `sigma: 0`
-works without shader image-filter support and retains the tint and foreground.
+Both paths apply the same Gaussian with the same parameters.
+Setting `sigma: 0` skips the filter and retains the tint and foreground.
 
 ## Install
 
 ```yaml
 dependencies:
-  fog_edge_blur: ^0.2.1
+  fog_edge_blur: ^0.3.0
 ```
 
 ```sh
@@ -118,15 +117,13 @@ transition's footprint. Neither parameter fades a blurred copy over a sharp one.
 
 ### First-frame shader loading
 
-Programs are cached, and each widget owns its two mutable shader instances.
+Programs are cached, and each widget owns its mutable shader instances.
 For blur on the first displayed frame, preload before `runApp`:
 
 ```dart
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (FogEdgeBlur.isSupported) {
-    await FogEdgeBlur.precacheShaders();
-  }
+  await FogEdgeBlur.precacheShaders();
   runApp(const MyApp());
 }
 ```
@@ -137,11 +134,16 @@ handler; they are not silently replaced with a different blur algorithm.
 
 ## Rendering and performance
 
-Two composed GPU shader passes apply a variable-radius Gaussian blur. The first
-filters along the gradient axis; the second filters across it. Hardware bilinear
-sampling and paired Gaussian taps reduce texture reads.
+GPU shader passes apply a variable-radius Gaussian blur, first along the gradient
+axis and then across it. Hardware bilinear sampling and paired Gaussian taps
+reduce texture reads. A large sigma is split into two smaller blurs per axis: a
+dense one, then a sparse one. Together they equal the authored Gaussian with far
+fewer reads.
 
-- Content updates live without scene captures, image readbacks or a repaint ticker.
+- **Impeller** runs the passes as a live image filter on the child.
+- **Skia** runs them on a GPU image of the edge band, refreshed every frame.
+  Native platform views may be missing from the blurred band there.
+- Content updates live without CPU readbacks or a repaint ticker.
 - Filters and shader programs are reused while content changes.
 - Premultiplied color and authored transparency are preserved.
 - Clear content stays at native resolution.
@@ -156,6 +158,7 @@ sigma/transition controls and a rotation toggle, with no network-image dependenc
 
 ```sh
 flutter test --enable-impeller
+flutter test
 flutter analyze
 cd example
 flutter run
